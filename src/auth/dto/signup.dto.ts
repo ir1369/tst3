@@ -1,18 +1,159 @@
-import { IsEmail, IsNotEmpty, IsString, MinLength } from 'class-validator';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service';
+import { CreateCourseDto } from './dto/create-course.dto';
+import { UpdateCourseDto } from './dto/update-course.dto';
+import { QueryCoursesDto } from './dto/query-courses.dto';
+import { UserRole } from '@prisma/client';
 
-export class SignupDto {
-  @IsEmail()
-  email: string;
+@Injectable()
+export class CoursesService {
+  constructor(private prisma: PrismaService) {}
 
-  @IsString()
-  @MinLength(6)
-  password: string;
+  async findAll(query: QueryCoursesDto) {
+    const page = parseInt(query.page) || 1;
+    const limit = parseInt(query.limit) || 10;
+    const skip = (page - 1) * limit;
 
-  @IsString()
-  @IsNotEmpty()
-  firstName: string;
+    const where: any = {
+      isPublished: true,
+    };
 
-  @IsString()
-  @IsNotEmpty()
-  lastName: string;
+    if (query.categoryId) {
+      where.categoryId = query.categoryId;
+    }
+
+    const [courses, total] = await Promise.all([
+      this.prisma.course.findMany({
+        where,
+        skip,
+        take: limit,
+        include: {
+          teacher: {
+            select: {
+              id: true,
+              firstName: true,
+              lastName: true,
+            },
+          },
+          category: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+          _count: {
+            select: {
+              enrollments: true,
+            },
+          },
+        },
+        orderBy: {
+          createdAt: 'desc',
+        },
+      }),
+      this.prisma.course.count({ where }),
+    ]);
+
+    return {
+      data: courses,
+      total,
+      page,
+      limit,
+      totalPages: Math.ceil(total / limit),
+    };
+  }
+
+  async findOne(id: string) {
+    const course = await this.prisma.course.findUnique({
+      where: { id, isPublished: true },
+      include: {
+        teacher: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        _count: {
+          select: {
+            enrollments: true,
+          },
+        },
+      },
+    });
+
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    return course;
+  }
+
+  async create(createCourseDto: CreateCourseDto, teacherId: string, userRole: UserRole) {
+    // Check if user is teacher or admin
+    if (userRole !== UserRole.TEACHER && userRole !== UserRole.ADMIN) {
+      throw new ForbiddenException('Only teachers and admins can create courses');
+    }
+
+    // Verify category exists
+    const category = await this.prisma.category.findUnique({
+      where: { id: createCourseDto.categoryId },
+    });
+
+    if (!category) {
+      throw new NotFoundException('Category not found');
+    }
+
+    const course = await this.prisma.course.create({
+      data: {
+        ...createCourseDto,
+        teacherId,
+      },
+      include: {
+        teacher: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+      },
+    });
+
+    return course;
+  }
+
+  async findByTeacher(teacherId: string) {
+    return this.prisma.course.findMany({
+      where: { teacherId },
+      include: {
+        category: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        _count: {
+          select: {
+            enrollments: true,
+          },
+        },
+      },
+      orderBy: {
+        createdAt: 'desc',
+      },
+    });
+  }
 }

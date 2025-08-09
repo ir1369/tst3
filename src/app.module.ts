@@ -7,6 +7,7 @@ import { AuthModule } from './auth/auth.module';
 import { CoursesModule } from './courses/courses.module';
 import { CategoriesModule } from './categories/categories.module';
 import { EnrollmentsModule } from './enrollments/enrollments.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { EnrollmentsModule } from './enrollments/enrollments.module';
     CoursesModule,
     CategoriesModule,
     EnrollmentsModule,
+    UsersModule,
   ],
   controllers: [AppController],
   providers: [AppService],

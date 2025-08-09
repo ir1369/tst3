@@ -1,6 +1,7 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { CreateCourseDto } from './dto/create-course.dto';
+import { UpdateCourseDto } from './dto/update-course.dto';
 import { QueryCoursesDto } from './dto/query-courses.dto';
 import { UserRole } from '@prisma/client';
 
@@ -154,5 +155,93 @@ export class CoursesService {
         createdAt: 'desc',
       },
     });
+  }
+
+  async update(id: string, updateCourseDto: UpdateCourseDto, userId: string, userRole: UserRole) {
+    // Find the course
+    const course = await this.prisma.course.findUnique({
+      where: { id },
+    });
+
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    // Check if user can update this course
+    if (userRole !== UserRole.ADMIN && course.teacherId !== userId) {
+      throw new ForbiddenException('You can only update your own courses');
+    }
+
+    // If categoryId is being updated, verify it exists
+    if (updateCourseDto.categoryId) {
+      const category = await this.prisma.category.findUnique({
+        where: { id: updateCourseDto.categoryId },
+      });
+
+      if (!category) {
+        throw new NotFoundException('Category not found');
+      }
+    }
+
+    const updatedCourse = await this.prisma.course.update({
+      where: { id },
+      data: updateCourseDto,
+      include: {
+        teacher: {
+          select: {
+            id: true,
+            firstName: true,
+            lastName: true,
+          },
+        },
+        category: {
+          select: {
+            id: true,
+            name: true,
+          },
+        },
+        _count: {
+          select: {
+            enrollments: true,
+          },
+        },
+      },
+    });
+
+    return updatedCourse;
+  }
+
+  async remove(id: string, userId: string, userRole: UserRole) {
+    // Find the course
+    const course = await this.prisma.course.findUnique({
+      where: { id },
+      include: {
+        _count: {
+          select: {
+            enrollments: true,
+          },
+        },
+      },
+    });
+
+    if (!course) {
+      throw new NotFoundException('Course not found');
+    }
+
+    // Check if user can delete this course
+    if (userRole !== UserRole.ADMIN && course.teacherId !== userId) {
+      throw new ForbiddenException('You can only delete your own courses');
+    }
+
+    // Check if course has enrollments
+    if (course._count.enrollments > 0) {
+      throw new BadRequestException('Cannot delete course with active enrollments');
+    }
+
+    await this.prisma.course.delete({
+      where: { id },
+    });
+
+    return { message: 'Course deleted successfully' };
   }
 }
